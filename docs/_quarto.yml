@@ -27,10 +27,10 @@ website:
   repo-url: https://github.com/mcanouil/quarto-letter
   open-graph:
     image: assets/social/og-image.png
-    image-alt: "The quarto-letter social card: the extension name and the \"format\" badge over the line \"Write elegant letters with a professional template\", beside a dark code window showing letter.qmd."
+    image-alt: "Social card for quarto-letter: the name over the line 'Write a French-format letter, in French or English, and render it to PDF.', with the type format and pdf under a thin line."
   twitter-card:
     image: assets/social/og-image.png
-    image-alt: "The quarto-letter social card: the extension name and the \"format\" badge over the line \"Write elegant letters with a professional template\", beside a dark code window showing letter.qmd."
+    image-alt: "Social card for quarto-letter: the name over the line 'Write a French-format letter, in French or English, and render it to PDF.', with the type format and pdf under a thin line."
   # The Quarto project root is docs/, so the edit and issue links need the
   # subdirectory; without it they point at the repository root and 404.
   repo-subdir: docs
