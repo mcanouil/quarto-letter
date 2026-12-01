@@ -1,6 +1,6 @@
 title: Letter Format Template
 author: Mickaël Canouil
-version: 1.2.2
+version: 1.2.3
 quarto-required: ">=1.2.280"
 contributes:
   formats:
