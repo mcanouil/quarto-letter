@@ -6,23 +6,56 @@ authors:
   - name: "Mickaël CANOUIL, _Ph.D._"
     orcid: "0000-0002-3396-4549"
     url: "https://mickael.canouil.fr"
+page-layout: full
+title-block-style: none
+toc: false
+anchor-sections: false
 ---
 
-A letter is a small, fussy document: the recipient's address in the right place, a subject line with the right label, an opening and a closing, and often a letterhead and a signature.
+::: {.atelier-landing}
 
-`letter` is a Quarto format that takes those as front matter and lays them out, so the body of the letter is the only thing left to write.
+::: {.atelier-hero .centred}
 
-[See one rendered by this site](preview.pdf).
+::: {.atelier-hero-text}
 
-![](preview.pdf){.embed-art loading="lazy" title="A letter rendered by the format"}
+[Quarto format]{.atelier-eyebrow}
 
-## Starting a letter
+# Letter
 
-```bash
+[A letter format for Quarto.]{.atelier-lead}
+
+::: {.atelier-actions}
+
+[Get started](#quick-start){.btn .btn-primary .btn-lg}
+[See the examples](examples.qmd){.btn .btn-outline-primary .btn-lg}
+
+:::
+
+::: {.panel-tabset}
+
+## Terminal
+
+To start a new letter:
+
+```{.bash filename="Terminal"}
 quarto use template {{< var extension.reference >}}
 ```
 
 This installs the format and writes a starting document.
+
+To add it to a document you already have:
+
+```{.bash filename="Terminal"}
+quarto add {{< var extension.reference >}}
+```
+
+This will install the extension under the `_extensions` subdirectory.
+If you are using version control, you will want to check in this directory.
+
+## Quarto Wizard
+
+Install it from your editor with [Quarto Wizard](https://m.canouil.dev/quarto-wizard).
+To start a new letter:
 
 ::: {.btn-group role="group" aria-label="Quarto Wizard installer options"}
 
@@ -32,14 +65,7 @@ This installs the format and writes a starting document.
 
 :::
 
-## Adding it to a document you already have
-
-```bash
-quarto add {{< var extension.reference >}}
-```
-
-This will install the extension under the `_extensions` subdirectory.
-If you are using version control, you will want to check in this directory.
+To add it to a document you already have:
 
 ::: {.btn-group role="group" aria-label="Quarto Wizard installer options"}
 
@@ -48,6 +74,22 @@ If you are using version control, you will want to check in this directory.
 [VSCodium](vscodium://mcanouil.quarto-wizard/install?repo={{< var extension.wizard-reference >}}){.btn .btn-outline-primary title="Install {{< var extension.reference >}} in VSCodium using the Quarto Wizard extension."}
 
 :::
+
+:::
+
+:::
+
+:::
+
+:::
+
+A letter is a small, fussy document: the recipient's address in the right place, a subject line with the right label, an opening and a closing, and often a letterhead and a signature.
+
+`letter` is a Quarto format that takes those as front matter and lays them out, so the body of the letter is the only thing left to write.
+
+[See one rendered by this site](preview.pdf).
+
+![](preview.pdf){.embed-art loading="lazy" title="A letter rendered by the format"}
 
 ## Quick start
 
