@@ -10,6 +10,7 @@ page-layout: full
 title-block-style: none
 toc: false
 anchor-sections: false
+lightbox: auto
 ---
 
 ::: {.atelier-landing}
@@ -87,9 +88,20 @@ A letter is a small, fussy document: the recipient's address in the right place,
 
 `letter` is a Quarto format that takes those as front matter and lays them out, so the body of the letter is the only thing left to write.
 
-[See one rendered by this site](preview.pdf).
+## See it in each format
 
-![](preview.pdf){.embed-art loading="lazy" title="A letter rendered by the format"}
+The first page of the same letter, rendered with `letter-pdf`.
+The second copy adds a letterhead image at the top of the page and a signature above the printed name.
+
+::: {layout-ncol=2}
+
+![Plain letter](assets/gallery/letter-pdf-plain.png){group="pdf" fig-alt="Page 1 of the letter without a letterhead: the sender block, the date, the recipient address, a subject line, the salutation and body, and the closing, carbon copies, enclosures and postscript." width="935" height="1210" loading="lazy"}
+
+![Letter with a letterhead and a signature](assets/gallery/letter-pdf-letterhead.png){group="pdf" fig-alt="Page 1 of the same letter with a blue letterhead image at the top of the page and a handwritten signature between the closing and the printed name." width="935" height="1210" loading="lazy"}
+
+:::
+
+[Download the full PDF](preview.pdf).
 
 ## Quick start
 
