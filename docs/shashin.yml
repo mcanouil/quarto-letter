@@ -1,0 +1,20 @@
+version: 1
+root: ..
+build: _samples
+output: assets/gallery
+base-path: "/quarto-letter"
+inputs:
+  - _samples
+  - ../_extensions/letter
+  - _scripts/capture.sh
+  - _scripts/render-samples.sh
+  - _scripts/sync-extension.sh
+shots:
+  - name: letter-pdf-plain
+    source: _output/letter.pdf
+    kind: pdf
+    target: "1"
+  - name: letter-pdf-letterhead
+    source: _output/letter-letterhead.pdf
+    kind: pdf
+    target: "1"
