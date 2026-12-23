@@ -54,7 +54,7 @@ local function inlines_to_latex(value)
     return meta_to_string(value)
   end
   local parts = {}
-  pandoc.walk_inline(pandoc.Span(value), {
+  pandoc.Span(value):walk({
     Str = function(el)
       parts[#parts + 1] = el.text
     end,
@@ -100,7 +100,7 @@ local function has_raw_html(value)
     return false
   end
   local found = false
-  pandoc.walk_inline(pandoc.Span(value), {
+  pandoc.Span(value):walk({
     RawInline = function(el)
       if el.format == 'html' then
         found = true

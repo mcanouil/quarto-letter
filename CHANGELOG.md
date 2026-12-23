@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix: Render letters with Quarto 2, which has no `pandoc.walk_inline` function.
+
 ## 1.2.3 (2026-12-01)
 
 - build: Update the vendored schema checker and validator to their latest releases.
