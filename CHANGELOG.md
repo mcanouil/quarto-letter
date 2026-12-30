@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.4 (2026-12-30)
+
 - fix: Render letters with Quarto 2, which has no `pandoc.walk_inline` function.
 
 ## 1.2.3 (2026-12-01)
