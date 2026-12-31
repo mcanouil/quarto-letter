@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- fix: A wrong option no longer makes Quarto 2 end with an error. Both versions of Quarto now show a warning and write the page.
+- fix: A wrong option no longer makes Quarto 2 end with an error. Both versions of Quarto now show a warning and write the page. (#62)
 
 ## 1.2.4 (2026-12-30)
 
