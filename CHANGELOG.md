@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix: A wrong option no longer makes Quarto 2 end with an error. Both versions of Quarto now show a warning and write the page.
+
 ## 1.2.4 (2026-12-30)
 
 - fix: Render letters with Quarto 2, which has no `pandoc.walk_inline` function.
