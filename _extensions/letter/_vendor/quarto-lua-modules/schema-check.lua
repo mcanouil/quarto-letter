@@ -29,11 +29,31 @@
 --- format name as a metadata key, which a document never has, so it would
 --- report nothing whatever the document wrote.
 ---
+--- A schema may name `optionsKey`, a top-level metadata key that holds its
+--- options in place of `extensions.<name>`. `options` hands that key to
+--- `extract_meta_options`, which reads it from Quarto Wizard schema 2.6.0.
+--- A document that still sets `extensions.<name>` gets a warning that names
+--- the `optionsKey`, because nothing reads that block. Each checker reports it
+--- once, so an extension with a filter and a shortcode reports it twice.
+---
+--- `enabled` is the switch an extension reads to turn itself off for one
+--- document. It is never implied: it answers false only when the schema
+--- declares `enabled` and the document resolves it to `false`. The switch never
+--- stops a render.
+---
+--- `guard` and `shortcode` read the switch for an extension.
+--- `guard` wraps the filter tables of an entry point, and `shortcode` wraps one
+--- shortcode handler.
+--- When the switch is on, both pass every call through unchanged.
+---
 --- Nothing here stops a render unless the environment variable
 --- `QUARTO_SCHEMA_STRICT` is `1`. A schema is configuration, and a fault in the
 --- configuration must not remove the document. Strict mode is for the CI of an
---- extension's own repository, where a finding of an error kind must fail the
+--- extension's own repository, where a finding of a strict kind must fail the
 --- build. Authors never set it.
+---
+--- Outside strict mode, every finding is a warning. Both engines then write the
+--- whole page and end with exit status 0.
 
 local M = {}
 
@@ -42,11 +62,6 @@ local M = {}
 --- @return table The loaded module
 local function load_sibling(filename)
   local name = filename:gsub('%.lua$', '')
-  if not (debug and debug.getinfo) then
-    -- q2 has no `debug` library, and its `require` looks in the directory of
-    -- the module being loaded first.
-    return require(name)
-  end
   local source = debug.getinfo(1, 'S').source:sub(2)
   local dir = source:match('(.*[/\\])') or ''
   -- Outside a Quarto filter, which adds a searcher for absolute paths,
@@ -69,69 +84,29 @@ local str = load_sibling('string.lua')
 -- KINDS
 -- ============================================================================
 
---- The level each kind of finding is reported at, and whether it ends a render
---- in strict mode. This is the only place either is decided, so a later change
---- to what an extension must correct is a change to this table and nothing
---- else.
+--- Whether each kind of finding ends the render in strict mode. This is the
+--- only place that decides it.
 ---
---- The levels are what authors see, and outside strict mode no finding stops a
---- render. A finding is a warning, with two exceptions. An unreadable schema is
---- an error, because no check runs after it. A missing required argument is an
---- error, because the shortcode renders nothing without it, which is the one
---- finding that changes the document.
----
---- A rejected document option keeps the error level it has today: it names a
---- value the extension cannot use, and the author has to correct it. A rejected
---- format option is the same finding about the same document, one section over,
---- so it takes the same level.
----
---- A finding about an element's attribute is a warning instead. The attribute
---- stays on the element whatever the schema says, so the rendered output does
---- not change because of it, which is the reason a shortcode attribute is a
---- warning too. A cell option is the same: this module reports it and hands
---- the options back, and the cell renders whatever the finding says.
----
---- `misuse` is the one kind that is not about the document. It reports a fault
---- in the extension calling this module, and it is an error because the caller
---- is handed no value and would otherwise carry on with nil.
----
---- `outdated_validator` reports a vendored validator that lacks a function this
---- module calls. It is an error, because a whole section goes unchecked.
----
---- `strict` marks the kinds that end a render in strict mode, whatever their
---- level: every kind except the warning kinds.
---- @type table<string, {level: string, strict: boolean}>
+--- `misuse` reports a fault in the extension that calls this module, not in the
+--- document. `outdated_validator` reports a vendored validator that lacks a
+--- function this module calls, so a whole section goes unchecked.
+--- @type table<string, boolean>
 local KINDS = {
-  schema = { level = 'error', strict = true },
-  option_error = { level = 'error', strict = true },
-  option_warning = { level = 'warning', strict = false },
-  call_error = { level = 'warning', strict = true },
-  call_warning = { level = 'warning', strict = false },
-  missing_argument = { level = 'error', strict = true },
-  misuse = { level = 'error', strict = true },
-  attribute_error = { level = 'warning', strict = true },
-  attribute_warning = { level = 'warning', strict = false },
-  format_error = { level = 'error', strict = true },
-  format_warning = { level = 'warning', strict = false },
-  cell_error = { level = 'warning', strict = true },
-  cell_warning = { level = 'warning', strict = false },
-  outdated_validator = { level = 'error', strict = true },
+  schema = true,
+  option_error = true,
+  option_warning = false,
+  call_error = true,
+  call_warning = false,
+  missing_argument = true,
+  misuse = true,
+  attribute_error = true,
+  attribute_warning = false,
+  format_error = true,
+  format_warning = false,
+  cell_error = true,
+  cell_warning = false,
+  outdated_validator = true,
 }
-
---- The reporting function for each level.
---- @type table<string, function>
-local REPORTERS = {
-  error = log.log_error,
-  warning = log.log_warning,
-}
-
--- A level with no reporter is the mistake a change to `KINDS` makes, and it
--- is caught here, at load, rather than at the one render that reaches that kind
--- of finding.
-for kind, entry in pairs(KINDS) do
-  assert(REPORTERS[entry.level] ~= nil,
-    string.format('schema-check: "%s" maps to the unknown level "%s"', kind, tostring(entry.level)))
-end
 
 -- ============================================================================
 -- PRIVATE HELPERS
@@ -221,55 +196,46 @@ end
 --- @field formats table<string, table> What each format checked so far resolved to
 --- @field unavailable table<string, boolean> Validator functions already reported missing
 --- @field strict boolean Whether strict mode is on
---- @field failed boolean Whether the current check reported a strict finding
+--- @field failures string[] The strict findings that the current check reported
 --- @field has_attributes boolean Whether the schema has an `attributes` section
 local Checker = {}
 Checker.__index = Checker
 
---- Report one finding at the level its kind is mapped to.
---- A kind with no entry in `KINDS` is a fault in this module, and it says so
---- rather than reporting the finding at a level nobody chose. It is reported
---- rather than raised, because a fault here must not remove a document.
----
---- In strict mode, a strict kind, or a kind with no entry, is logged as an
---- error and marks the check as failed. `_settle` ends the render once the
---- check has reported everything it found.
+--- Report one finding as a warning, or keep it for `_settle` in strict mode.
+--- A kind with no entry in `KINDS` is a fault in this module. The message says
+--- so, and the kind counts as strict.
 --- @param kind string A key of `KINDS`
 --- @param message string The message to report
 --- @return nil
 function Checker:_report(kind, message)
-  --- @type table|nil
-  local entry = KINDS[kind]
-  if entry == nil then
-    log.log_error(self.extension, string.format(
-      'schema-check has no severity for "%s": %s', tostring(kind), message))
-    self.failed = self.failed or self.strict
+  --- @type boolean|nil
+  local strict = KINDS[kind]
+  if strict == nil then
+    message = string.format('schema-check has no kind "%s": %s', tostring(kind), message)
+    strict = true
+  end
+  if self.strict and strict then
+    self.failures[#self.failures + 1] = message
     return
   end
-  if self.strict and entry.strict then
-    log.log_error(self.extension, message)
-    self.failed = true
-    return
-  end
-  REPORTERS[entry.level](self.extension, message)
+  log.log_warning(self.extension, message)
 end
 
---- End the render with exit status 1 if the check that just ran reported a
---- strict finding, and otherwise hand back what the check returns. Each public
---- check returns through here, so it logs every finding before the one exit.
---- It exits rather than raises, because Quarto 1 logs an error raised in a
---- filter and still renders the document.
+--- End the render with exit status 1 if the check that just ran kept a strict
+--- finding, and otherwise hand back what the check returns. Each public check
+--- returns through here, so one message holds every finding of the check.
 --- @param ... any What the check returns
 --- @return any ...
 function Checker:_settle(...)
-  if self.failed then
-    self.failed = false
-    os.exit(1)
+  local failures = self.failures
+  if #failures > 0 then
+    self.failures = {}
+    log.fail(self.extension, table.concat(failures, '\n[' .. self.extension .. '] '))
   end
   return ...
 end
 
---- Report a validator's errors and warnings under one kind's pair of levels.
+--- Report a validator's errors and warnings under one pair of kinds.
 --- @param kind string The prefix of a `<kind>_error` and `<kind>_warning` pair in `KINDS`
 --- @param errors string[] The validator's errors
 --- @param warnings string[] The validator's warnings
@@ -359,9 +325,29 @@ function Checker:options(meta)
     return self:_settle(deep_copy(self.defaults), self.resolved)
   end
 
+  -- A schema that names `optionsKey` keeps its options under that top-level
+  -- key rather than under `extensions.<name>`. A validator older than Quarto
+  -- Wizard schema 2.6.0 returns no `optionsKey` and ignores a third argument,
+  -- so it reads `extensions.<name>` as before.
   --- @type table<string, any>
-  local provided = self.validator.extract_meta_options(meta, self.extension)
+  local provided = self.validator.extract_meta_options(meta, self.extension, loaded.optionsKey)
   local valid, errors, warnings, merged = self.validator.validate(provided, loaded.options)
+
+  -- A document written before the schema named `optionsKey` still holds its
+  -- options under `extensions.<name>`, which nothing reads any more. Without
+  -- this warning the old block is dropped with no message. A bare key is YAML
+  -- null, which Pandoc delivers as an empty string, and counts as absent, as
+  -- it does for the validator.
+  local extensions = meta and meta.extensions
+  local old_block = nil
+  if type(extensions) == 'table' then
+    old_block = extensions[self.extension]
+  end
+  if loaded.optionsKey ~= nil and old_block ~= nil and old_block ~= '' then
+    self:_report('option_warning', string.format(
+      'Options under "extensions.%s" are ignored. Set them under "%s".',
+      self.extension, loaded.optionsKey))
+  end
 
   for _, message in ipairs(warnings) do
     self:_report('option_warning', message)
@@ -409,6 +395,32 @@ function Checker:option(key)
     return self:_settle(nil)
   end
   return self:_settle(self.resolved.merged[key])
+end
+
+--- Whether the extension is switched on for this document, after `options`
+--- has run.
+---
+--- `enabled` is never implied. The answer is false only when the schema
+--- declares `enabled` and the document resolves it to `false`. A missing
+--- schema, a schema that does not declare `enabled`, or a document that does
+--- not set it all answer true, so the switch never turns off an extension that
+--- did not ask for it. A document that writes `enabled` for an extension whose
+--- schema does not declare it gets the unknown option warning from `options`,
+--- and the extension stays on.
+---
+--- Called before `options`, it reports `misuse` as `option` does, and answers
+--- true. An extension that runs when it should not is a visible fault, and one
+--- that silently drops its output is not.
+--- @return boolean enabled False only when a declared `enabled` resolves to false
+function Checker:enabled()
+  if not self.options_checked then
+    self:_report('misuse', 'schema-check: `enabled` was called before `options`')
+    return self:_settle(true)
+  end
+  -- `resolved` is set only once a schema with options was read, so `options`
+  -- is a table when it is read here.
+  return self:_settle(self.resolved == nil or self.schema.options.enabled == nil
+    or self.resolved.merged.enabled ~= false)
 end
 
 --- Check a table of attributes against one named group of the `attributes`
@@ -605,7 +617,7 @@ end
 --- @param args table<integer, any> Positional arguments
 --- @param kwargs table<string, any> Key-value options for the call
 --- @return boolean complete `false` when a required argument is missing, `true` otherwise
---- @usage if not checker:call('iconify', args, kwargs) then return pandoc.Null() end
+--- @usage if not checker:call('iconify', args, kwargs) then return {} end
 function Checker:call(name, args, kwargs)
   --- @type table|nil
   local loaded = self.schema
@@ -646,7 +658,7 @@ function Checker:call(name, args, kwargs)
   if #missing > 0 then
     -- The only message about the missing argument: the schema's own `required`
     -- wording says the same thing, and reporting both would state one fault
-    -- twice at two severities. Attribute warnings above still stand, and every
+    -- twice. Attribute warnings above still stand, and every
     -- other finding about this call is secondary to there being no output.
     for _, argument in ipairs(missing) do
       --- The example comes from the schema, so that each shortcode carries its
@@ -706,7 +718,7 @@ function M.new(validator, extension_name, schema_path)
     formats = {},
     unavailable = {},
     strict = os.getenv('QUARTO_SCHEMA_STRICT') == '1',
-    failed = false,
+    failures = {},
     has_attributes = false,
   }, Checker)
 
@@ -727,6 +739,271 @@ function M.new(validator, extension_name, schema_path)
   checker:_settle()
 
   return checker
+end
+
+--- Raise when a wrapper is given something that is not a checker.
+---
+--- A value that is not a checker has no `_report` to report through, so the
+--- fault cannot be reported as `misuse`. It is raised when the entry point
+--- loads, with the name of the wrapper, which is where the caller looks.
+--- @param checker any The value given as the checker
+--- @param wrapper string The name of the wrapper that was called
+local function require_checker(checker, wrapper)
+  if getmetatable(checker) ~= Checker then
+    error(string.format(
+      'schema-check: `%s` needs a checker from `new` as its first argument, not a %s',
+      wrapper, type(checker)), 3)
+  end
+end
+
+--- Read the switch of an extension once, and share the answer.
+---
+--- The returned function checks the options of `meta` and reads `enabled` on
+--- its first call with metadata, then gives the same answer on every later
+--- call.
+--- The switch cannot change within a document, and Quarto runs each document
+--- in its own Pandoc process, so the cached answer belongs to one document.
+--- A call without `meta` before that reads `enabled` alone, which reports
+--- `misuse` and answers true, as `enabled` does before `options`.
+--- That answer is not kept, so a later call with metadata still decides.
+--- @param checker Checker The checker of the extension
+--- @return fun(meta: table|nil): boolean switch
+local function new_switch(checker)
+  local on = nil
+  return function(meta)
+    if on == nil then
+      if meta ~= nil then
+        checker:options(meta)
+      end
+      -- Only an answer read after the options check is kept, so the
+      -- fallback of a call without metadata does not hide a later `false`.
+      local answer = checker:enabled()
+      if checker.options_checked then
+        on = answer
+      end
+      return answer
+    end
+    return on
+  end
+end
+
+--- Read the handler names that `guard` leaves ungated.
+--- @param checker Checker The checker of the extension
+--- @param options table|nil The options given to `guard`
+--- @return table<string, boolean> ungated The names, as a set
+local function read_ungated(checker, options)
+  local function misuse(message)
+    checker:_report('misuse', message)
+    checker:_settle()
+  end
+
+  local ungated = {}
+  if options == nil then
+    return ungated
+  end
+  if type(options) ~= 'table' then
+    misuse('schema-check: `guard` was given options of type ' .. type(options) .. ', not a table')
+    return ungated
+  end
+  if options.ungated == nil then
+    return ungated
+  end
+  if type(options.ungated) ~= 'table' then
+    misuse('schema-check: `guard` was given `ungated` of type '
+      .. type(options.ungated) .. ', not a list of handler names')
+    return ungated
+  end
+  local keys, items = 0, 0
+  for _ in pairs(options.ungated) do keys = keys + 1 end
+  for _ in ipairs(options.ungated) do items = items + 1 end
+  if keys ~= items then
+    misuse('schema-check: `guard` was given `ungated` with keys outside a list, not a list of handler names')
+    return ungated
+  end
+  for position, name in ipairs(options.ungated) do
+    if type(name) == 'string' then
+      ungated[name] = true
+    else
+      misuse(string.format(
+        'schema-check: `guard` was given a %s at position %d of `ungated`, not a handler name',
+        type(name), position))
+    end
+  end
+  return ungated
+end
+
+--- Wrap the filter tables of an entry point so they run only when the
+--- extension is switched on for the document.
+---
+--- The first table of the result reads the options from `Meta` and does
+--- nothing else.
+--- It must be a table of its own, because Pandoc runs the inline handlers,
+--- then the block handlers, then `Meta` within one table.
+--- A `Meta` handler beside the others would read the switch too late.
+---
+--- Each later table is a copy of one of the given tables.
+--- Each function in it answers nil when the extension is off, which leaves the
+--- element as it is, and otherwise returns what the original returns.
+--- Every other value, such as `traverse = 'topdown'`, is copied as it is.
+---
+--- An entry point that hands over one filter table in place of a list is
+--- reported as `misuse` and treated as a list of one table.
+--- A value that is not a table is reported as `misuse` and treated as an
+--- empty list, so only the options table is returned.
+--- An entry of the list that is not a table is reported as `misuse` and
+--- skipped, and the other entries are still wrapped.
+---
+--- `options.ungated` names handlers, such as `'Meta'`, that run whatever the
+--- switch says, in every table. Use it for setup that stays on when the
+--- extension is off.
+--- An ungated `Meta` runs after the other handlers of its own table, so put it
+--- in a table ahead of the handlers that read its setup.
+--- Options that are not a table, an `ungated` value that is not a list, or an
+--- entry of `ungated` that is not a string is reported as `misuse` and ignored.
+--- A name that no filter table defines as a handler is reported as `misuse`.
+--- @param checker Checker The checker of the extension
+--- @param filters table[] The filter tables of the entry point, in order
+--- @param options table|nil `{ ungated = string[] }`, the handlers left ungated
+--- @return table[] guarded The options table, then the wrapped tables
+--- @usage return schema_check.guard(checker, { { Div = Div } })
+--- @usage return schema_check.guard(checker, { { Meta = Meta }, { Div = Div } }, { ungated = { 'Meta' } })
+function M.guard(checker, filters, options)
+  require_checker(checker, 'guard')
+  if type(filters) ~= 'table' then
+    checker:_report('misuse', 'schema-check: `guard` was given a '
+      .. type(filters) .. ', not a list of filter tables')
+    checker:_settle()
+    filters = {}
+  elseif filters[1] == nil and next(filters) ~= nil then
+    checker:_report('misuse',
+      'schema-check: `guard` was given one filter table, not a list of filter tables')
+    checker:_settle()
+    filters = { filters }
+  end
+
+  local ungated = read_ungated(checker, options)
+  local matched = {}
+  local switch = new_switch(checker)
+  -- The handler is called in tail position, so every value it returns, such
+  -- as the `false` of a topdown walk, reaches Pandoc.
+  local function gate(handler)
+    return function(...)
+      if not switch() then
+        return nil
+      end
+      return handler(...)
+    end
+  end
+
+  local guarded = {
+    {
+      -- Nothing is returned, so Pandoc keeps the metadata as it is.
+      Meta = function(meta)
+        switch(meta)
+      end,
+    },
+  }
+  for position, filter in ipairs(filters) do
+    if type(filter) ~= 'table' then
+      checker:_report('misuse', string.format(
+        'schema-check: `guard` was given a %s at position %d, not a filter table',
+        type(filter), position))
+      checker:_settle()
+    else
+      local copy = {}
+      for key, value in pairs(filter) do
+        if type(value) ~= 'function' then
+          copy[key] = value
+        elseif ungated[key] then
+          copy[key] = value
+          matched[key] = true
+        else
+          copy[key] = gate(value)
+        end
+      end
+      guarded[#guarded + 1] = copy
+    end
+  end
+
+  local unmatched = {}
+  for name in pairs(ungated) do
+    if not matched[name] then
+      unmatched[#unmatched + 1] = name
+    end
+  end
+  table.sort(unmatched)
+  for _, name in ipairs(unmatched) do
+    checker:_report('misuse', 'schema-check: `guard` was given `' .. name
+      .. '` in `ungated`, which no filter table defines as a handler')
+    checker:_settle()
+  end
+  return guarded
+end
+
+--- Wrap a shortcode handler so it returns nothing, or its fallback, when the
+--- extension is switched off for the document.
+---
+--- The options are read from the metadata of the first call only, so a page
+--- with many calls reports each finding once.
+--- Without a fallback, a switched off call returns nothing and logs nothing.
+---
+--- A shortcode whose argument is content gives a `fallback`, which returns that
+--- content for a switched off call. It gets the arguments of the handler.
+--- The handler does not run, so its `checker:call` does not check the call, and
+--- the fallback must accept a call with a missing argument.
+--- A fallback that is not a function is reported as `misuse` and ignored.
+---
+--- A handler that is not a function, such as a misspelt name that reads nil,
+--- is reported as `misuse`, and every call then returns nothing.
+--- @param checker Checker The checker of the extension
+--- @param handler function The shortcode handler
+--- @param fallback function|nil Returns the content of a switched off call, or nil for nothing
+--- @return function wrapped A handler with the same arguments
+--- @usage return { ['iconify'] = schema_check.shortcode(checker, iconify) }
+--- @usage return { ['animate'] = schema_check.shortcode(checker, animate, text_only) }
+function M.shortcode(checker, handler, fallback)
+  require_checker(checker, 'shortcode')
+
+  -- A shortcode alone in its paragraph runs in block context. One empty
+  -- `Plain` replaces the paragraph and prints nothing.
+  -- Engine status: workaround (q2).
+  -- Reason: q2 before q2#1499 reads empty blocks as empty inlines, which leave an empty paragraph.
+  -- Upstream: https://github.com/quarto-dev/q2/issues/1453
+  -- Remove when: q2 2.0.51, the first release with q2#1499, is the oldest supported one.
+  local function nothing(context)
+    if context == 'block' then
+      return pandoc.Blocks({ pandoc.Plain({}) })
+    end
+    return pandoc.Inlines({})
+  end
+
+  if type(handler) ~= 'function' then
+    checker:_report('misuse', 'schema-check: `shortcode` was given a '
+      .. type(handler) .. ', not a handler function')
+    checker:_settle()
+    return function(_, _, _, _, context)
+      return nothing(context)
+    end
+  end
+
+  if fallback ~= nil and type(fallback) ~= 'function' then
+    checker:_report('misuse', 'schema-check: `shortcode` was given a '
+      .. type(fallback) .. ' as its fallback, not a function')
+    checker:_settle()
+    fallback = nil
+  end
+
+  local switch = new_switch(checker)
+  return function(args, kwargs, meta, raw_args, context)
+    if not switch(meta) then
+      local kept = fallback and fallback(args, kwargs, meta, raw_args, context)
+      if kept == nil then
+        return nothing(context)
+      end
+      return kept
+    end
+    return handler(args, kwargs, meta, raw_args, context)
+  end
 end
 
 -- ============================================================================
